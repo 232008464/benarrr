@@ -1,0 +1,228 @@
+<?php
+session_start();
+require_once 'koneksi.php';
+require_once 'helpers.php';
+require_login();
+
+$id = (int)($_GET['id'] ?? 0);
+
+$stmt = $mysqli->prepare("SELECT * FROM barang WHERE id_barang = ?");
+$stmt->bind_param('i', $id);
+$stmt->execute();
+$data = $stmt->get_result()->fetch_assoc();
+if (!$data) die("Barang tidak ditemukan.");
+
+// Bersihkan nama barang dari "www", "ff" di awal, dan hapus ":"
+$nama_barang = trim($data['nama_barang']);
+$nama_barang = preg_replace('/^(www|ff)\.?/i', '', $nama_barang); // hapus www atau ff di awal
+$nama_barang = str_replace(':', '', $nama_barang); // hapus semua ":"
+
+$tersedia = (int)$data['tersedia'];
+$error = $success = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $peminjam = trim($_POST['peminjam']);
+    $jumlah   = (int)$_POST['jumlah'];
+    $catatan  = trim($_POST['catatan']);
+    $tanggal  = trim($_POST['tanggal']); // ambil tanggal dari input
+
+    if ($peminjam === '' || $jumlah <= 0 || $tanggal === '') {
+        $error = "Isi semua data dengan benar.";
+    } else {
+        // Insert transaksi kembalikan dengan tanggal manual
+        $stmt = $mysqli->prepare("
+            INSERT INTO transaksi (barang_id, peminjam, jenis, jumlah, catatan, tanggal)
+            VALUES (?, ?, 'kembali', ?, ?, ?)
+        ");
+        $stmt->bind_param('isiss', $id, $peminjam, $jumlah, $catatan, $tanggal);
+
+        if ($stmt->execute()) {
+            $stmt2 = $mysqli->prepare("UPDATE barang SET tersedia = tersedia + ? WHERE id_barang = ?");
+            $stmt2->bind_param('ii', $jumlah, $id);
+            $stmt2->execute();
+            $success = "Barang berhasil dikembalikan.";
+            $tersedia += $jumlah;
+        } else {
+            $error = "Gagal menyimpan transaksi: " . $mysqli->error;
+        }
+    }
+}
+?>
+
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Kembalikan Barang</title>
+    <link rel="stylesheet" href="assets/style.css">
+    <style>
+        /* Reset dasar */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        /* Body dengan gradient pink dan biru muda */
+        body {
+            font-family: 'Comic Sans MS', cursive, sans-serif;
+            background: linear-gradient(135deg, #ffb3ba 0%, #bae1ff 100%);
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        /* Container utama */
+        body > * {
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            padding: 40px;
+            width: 100%;
+            max-width: 500px;
+            text-align: center;
+            border: 2px solid #ffb3ba;
+        }
+
+        /* Judul */
+        h2 {
+            color: #ff69b4;
+            margin-bottom: 20px;
+            font-size: 2em;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.1);
+        }
+
+        /* Pesan error */
+        p[style*="color:red"] {
+            color: #d63384;
+            background: #fce4ec;
+            border: 1px solid #f8bbd9;
+            border-radius: 10px;
+            padding: 10px;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+
+        /* Pesan sukses */
+        p[style*="color:green"] {
+            color: #4fc3f7;
+            background: #e1f5fe;
+            border: 1px solid #bae1ff;
+            border-radius: 10px;
+            padding: 10px;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+
+        /* Paragraf info */
+        p {
+            color: #4fc3f7;
+            margin-bottom: 20px;
+            font-size: 1.2em;
+        }
+
+        /* Form styling */
+        form {
+            display: flex;
+            flex-direction: column;
+        }
+
+        label {
+            color: #4fc3f7;
+            margin-bottom: 5px;
+            font-weight: bold;
+            text-align: left;
+        }
+
+        input[type="text"],
+        input[type="number"],
+        input[type="date"],
+        textarea {
+            padding: 12px;
+            margin-bottom: 15px;
+            border: 2px solid #bae1ff;
+            border-radius: 15px;
+            font-size: 1em;
+            outline: none;
+            transition: border-color 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        input[type="text"]:focus,
+        input[type="number"]:focus,
+        input[type="date"]:focus,
+        textarea:focus {
+            border-color: #ff69b4;
+            box-shadow: 0 0 10px rgba(255,105,180,0.5);
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 80px;
+        }
+
+        button[type="submit"],
+        button[type="button"] {
+            background: linear-gradient(45deg, #ff69b4, #ffb3ba);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            padding: 12px 20px;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s ease, transform 0.2s ease;
+            box-shadow: 0 5px 15px rgba(255,105,180,0.3);
+            margin: 5px;
+        }
+
+        button[type="submit"]:hover,
+        button[type="button"]:hover {
+            background: linear-gradient(45deg, #4fc3f7, #bae1ff);
+            transform: translateY(-2px);
+            box-shadow: 0 7px 20px rgba(79,195,247,0.4);
+        }
+
+        button[type="submit"]:active,
+        button[type="button"]:active {
+            transform: translateY(0);
+        }
+
+        @media (max-width: 480px) {
+            body > * {
+                padding: 20px;
+                margin: 20px;
+            }
+            h2 { font-size: 1.5em; }
+            input, textarea, button { padding: 10px; }
+        }
+    </style>
+</head>
+<body>
+<h2>Kembalikan Barang <?= htmlspecialchars($nama_barang) ?></h2>
+
+<?php if ($error) echo "<p style='color:red'>$error</p>"; ?>
+<?php if ($success) echo "<p style='color:green'>$success</p>"; ?>
+
+<p>Stok tersedia: <?= $tersedia ?></p>
+
+<form method="post">
+    <label>Nama Peminjam</label><br>
+    <input type="text" name="peminjam" value="<?= htmlspecialchars($_POST['peminjam'] ?? '') ?>" required><br>
+
+    <label>Jumlah</label><br>
+    <input type="number" name="jumlah" value="<?= htmlspecialchars($_POST['jumlah'] ?? 1) ?>" min="1" required><br>
+
+    <label>Catatan</label><br>
+    <textarea name="catatan"><?= htmlspecialchars($_POST['catatan'] ?? '') ?></textarea><br>
+
+    <label>Tanggal Kembali</label><br>
+    <input type="date" name="tanggal" value="<?= htmlspecialchars($_POST['tanggal'] ?? date('Y-m-d')) ?>" required><br><br>
+
+    <button type="submit">Kembalikan</button>
+    <button type="button" onclick="window.location.href='index.php'">Kembali</button>
+</form>
+</body>
+</html>
